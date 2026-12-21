@@ -123,7 +123,14 @@
   .lbl-row{display:flex;justify-content:space-between;align-items:baseline}
   /* 배치도 크게 보기 */
   .svgbox{cursor:zoom-in;position:relative}
-  .zoom-tip{position:absolute;right:8px;top:8px;background:rgba(30,33,36,.72);color:#fff;font-size:12px;padding:3px 8px;border-radius:999px;pointer-events:none}
+  .zoom-tip{position:absolute;right:8px;top:8px;background:rgba(30,33,36,.78);color:#fff;font-size:13px;padding:6px 10px;border-radius:999px;border:0;font-weight:600}
+  .svgbox{cursor:pointer}.band-hit{cursor:pointer}.band-hit:hover{fill:rgba(46,92,149,.08)}
+  .z-list{list-style:none;padding:0;margin:12px 0 0;background:#fff;border:1px solid var(--line);border-radius:12px}
+  .z-list li{padding:10px 12px;font-size:16px;border-top:1px solid #f0eee9;display:flex;gap:10px;align-items:baseline}.z-list li:first-child{border-top:0}
+  .z-list b{flex:1}.z-list span{color:var(--sub);font-size:15px}
+  .z-sum{font-size:14px;margin-top:10px;color:#2e5c95;font-weight:600}
+  #z-nav{display:none;gap:8px;padding:10px 12px;border-top:1px solid var(--line);background:#fff}
+  #z-nav button{flex:1;font-size:17px;padding:14px 10px;font-weight:700}#z-nav button:disabled{opacity:.4}
   #zoom{position:fixed;inset:0;z-index:30;background:#fbfaf7;display:none;flex-direction:column}
   .z-top{display:flex;align-items:center;gap:8px;padding:10px 12px 8px;border-bottom:1px solid var(--line);background:#fff}
   .z-top b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
@@ -240,6 +247,7 @@
 <div id="zoom">
   <div class="z-top"><button class="ghost" id="z-close" style="font-size:15px">✕</button><b id="z-title"></b><button class="ghost" id="z-out">−</button><button class="ghost" id="z-plus">+</button></div>
   <div id="z-main"><div id="z-in"></div></div>
+  <div id="z-nav"><button id="z-prev">← 이전 줄</button><button class="pri" id="z-next">다음 줄 →</button></div>
   <div class="z-hint">두 손가락으로 벌리거나 + − 버튼으로 크기를 바꿔요</div>
 </div>
 <div class="toast" id="toast"></div>
@@ -763,33 +771,41 @@
       else out.push({y0:p.y,y1:p.y+p.h,ps:[p]});
     });
     out.forEach(b=>{
-      b.maxH=Math.max(...b.ps.map(p=>p.h));
+      b.maxH=b.y1-b.y0; // 줄 세로 = 그 줄에서 가장 긴 세로(엇갈린 조각이 있으면 줄 전체 높이)
       b.free=Math.round(R-Math.max(...b.ps.map(p=>p.x+p.w)));
     });
     return out;
   }
 
+  const rowStore={}; // 필름 이름 → {res,S,scraps}
   // ---------- render ----------
-  function svgFor(res,S,scraps){
+  // crop이 있으면 그 줄(band)만 그린다
+  function svgFor(res,S,scraps,crop){
     const R=S.roll,L=Math.max(res.len,100),m=S.margin,eL=S.edgeL||0,eR=S.edgeR||0,RF=S.full||R;
     const padL=R*0.30,padT=R*0.06,padR=R*0.26;
     const fsR=R/26;
-    let s=`<svg viewBox="${-eL-padL} ${-padT} ${RF+padL+padR} ${L+padT*2}" xmlns="http://www.w3.org/2000/svg">`;
+    const Y0=crop?crop.y0:0,Y1=crop?crop.y1:L;
+    const all=bands(res.placed,R);
+    const bs=crop?[crop]:all;
+    const ps=crop?crop.ps:res.placed;
+    let s=`<svg viewBox="${-eL-padL} ${Y0-padT} ${RF+padL+padR} ${Y1-Y0+padT*2}" xmlns="http://www.w3.org/2000/svg">`;
     s+=`<defs><pattern id="hatch" width="${R/60}" height="${R/60}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="${R/60}" stroke="#d2483a" stroke-opacity=".28" stroke-width="${R/240}"/></pattern></defs>`;
-    s+=`<rect x="${-eL}" y="0" width="${RF}" height="${L}" fill="#efece4" stroke="#bdb8ad" stroke-width="${R/400}"/>`;
+    s+=`<rect x="${-eL}" y="${Y0}" width="${RF}" height="${Y1-Y0}" fill="#efece4" stroke="#bdb8ad" stroke-width="${R/400}"/>`;
     // 롤 양쪽 끝 제외 부분
-    [[-eL,eL],[R,eR]].forEach(([x,w])=>{if(w>0)s+=`<rect x="${x}" y="0" width="${w}" height="${L}" fill="#8d8880" fill-opacity=".35"/>`});
+    [[-eL,eL],[R,eR]].forEach(([x,w])=>{if(w>0)s+=`<rect x="${x}" y="${Y0}" width="${w}" height="${Y1-Y0}" fill="#8d8880" fill-opacity=".35"/>`});
     for(let y=0;y<=L+1;y+=500){
+      if(y<Y0-1||y>Y1+1)continue;
       const major=y%1000===0;
       s+=`<line x1="${-eL-R*(major?0.05:0.025)}" x2="${-eL}" y1="${y}" y2="${y}" stroke="#8d8880" stroke-width="${R/500}"/>`;
       if(major)s+=`<text x="${-eL-R*0.065}" y="${y+fsR*0.35}" font-size="${fsR}" text-anchor="end" fill="#6b7076">${y/1000}m</text>`;
     }
-    s+=`<text x="${-eL+RF/2}" y="${-padT*0.35}" font-size="${fsR*0.85}" text-anchor="middle" fill="#6b7076">← 롤 폭 ${fmtUu(RF)}${eL||eR?` (사용 ${fmtUu(R)})`:''} →</text>`;
+    s+=`<text x="${-eL+RF/2}" y="${Y0-padT*0.35}" font-size="${fsR*0.85}" text-anchor="middle" fill="#6b7076">← 롤 폭 ${fmtUu(RF)}${eL||eR?` (사용 ${fmtUu(R)})`:''} →</text>`;
     // scraps
     scraps.forEach(g=>{
-      s+=`<rect x="${g.x}" y="${g.y0}" width="${R-g.x}" height="${g.y1-g.y0}" fill="url(#hatch)"/>`;
+      const a=Math.max(g.y0,Y0),b=Math.min(g.y1,Y1);if(b-a<0.5)return;
+      s+=`<rect x="${g.x}" y="${a}" width="${R-g.x}" height="${b-a}" fill="url(#hatch)"/>`;
     });
-    res.placed.forEach(p=>{
+    ps.forEach(p=>{
       const col=COLORS[p.it.pi%COLORS.length];
       s+=`<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" fill="${col}" stroke="#3b3f44" stroke-width="${R/350}"/>`;
       if(!p.it.split&&m>0){
@@ -800,7 +816,7 @@
     });
     // 줄마다: 왼쪽에 가장 긴 세로, 오른쪽에 남는 폭
     const fsB=fsR,bx=-eL-R*0.14,rx=R+eR+R*0.025;
-    bands(res.placed,R).forEach(g=>{
+    bs.forEach(g=>{
       const top=g.y0,bot=g.y0+g.maxH,my=(top+bot)/2,fs=Math.max(R/110,Math.min(fsB,(bot-top)*0.8));
       s+=`<line x1="${bx}" x2="${bx}" y1="${top+R/200}" y2="${bot-R/200}" stroke="#2e5c95" stroke-width="${R/300}"/>`;
       s+=`<line x1="${bx-R*0.012}" x2="${bx+R*0.012}" y1="${top+R/200}" y2="${top+R/200}" stroke="#2e5c95" stroke-width="${R/300}"/>`;
@@ -811,6 +827,8 @@
         s+=`<text x="${rx}" y="${mr+fr*0.35}" font-size="${fr}" font-weight="700" fill="#d2483a">남는 폭 ${fmtU(g.free)}</text>`;
       }
     });
+    // 줄을 누르면 그 줄만 크게 본다 (보이지 않는 누름 영역)
+    if(!crop)all.forEach((g,i)=>{s+=`<rect class="band-hit" data-b="${i}" x="${-eL-padL}" y="${g.y0}" width="${RF+padL+padR}" height="${g.y1-g.y0}" fill="transparent"/>`});
     return s+'</svg>';
   }
 
@@ -897,7 +915,8 @@
         b+=`<div class="cmp">${lines.join('<br>')}</div>`;
       }
       if(S.rollLen>0&&lenM>S.rollLen)b+=`<div class="warns">⚠ 실제 소모량이 롤 한 개(${S.rollLen}m)를 넘어요</div>`;
-      b+=`<div class="layout-wrap"><div class="svgbox" data-film="${esc(film)}"><span class="zoom-tip">눌러서 크게 보기</span>${svgFor(res,S,scraps)}</div><div>
+      rowStore[film]={res,S,scraps};
+      b+=`<div class="layout-wrap"><div><div class="hint" style="margin:0 0 6px">줄을 누르면 그 줄만 크게 볼 수 있어요</div><div class="svgbox" data-film="${esc(film)}"><button class="zoom-tip" type="button">⤢ 전체 크게</button>${svgFor(res,S,scraps)}</div></div><div>
         <div class="scroll-x"><table class="cut">
         <thead><tr><th>#</th><th>조각</th><th>재단 크기</th></tr></thead><tbody>`;
       txt.push(`[필름: ${film}] ${MODE_NAME[db.mode]} 배치 / 롤폭 ${fmtUu(S.full)}${S.edgeL||S.edgeR?` (사용 ${fmtUu(S.roll)})`:''} / 실제 소모량 ${lenM.toFixed(2)}m / 청구 ${billM}m${S.price>0?` (${fmt(cost)}원)`:''} / 효율 ${eff.toFixed(0)}% / 칼질 ${res.work.n}회`);
@@ -1043,21 +1062,44 @@
     Z.w=w;svg.style.width=w+'px';
     main.scrollLeft=sx*k-cx;main.scrollTop=sy*k-cy;
   }
+  function showZoom(html,title,startW){
+    const was=!!Z;
+    $('z-in').innerHTML=html;$('z-title').textContent=title;
+    $('zoom').style.display='flex';document.body.style.overflow='hidden';
+    const main=$('z-main');Z=Object.assign(Z||{},{w:main.clientWidth-20});
+    const zs=$('z-in').querySelector('svg');zs.style.width=Z.w+'px';main.scrollTop=0;main.scrollLeft=0;
+    if(startW>1)zoomTo(Z.w*startW,0,0);
+    if(!was){try{history.pushState({zoom:1},'',location.href)}catch(e){}}
+  }
   function openZoom(box){
     const svg=box.querySelector('svg');if(!svg)return;
-    $('z-in').innerHTML=svg.outerHTML;$('z-title').textContent='배치도 · '+(box.dataset.film||'');
-    $('zoom').style.display='flex';document.body.style.overflow='hidden';
-    const main=$('z-main');Z={w:main.clientWidth-20};
-    const zs=$('z-in').querySelector('svg');zs.style.width=Z.w+'px';main.scrollTop=0;main.scrollLeft=0;
-    zoomTo(Z.w*2,0,0);
-    try{history.pushState({zoom:1},'',location.href)}catch(e){}
+    $('z-nav').style.display='none';
+    showZoom(svg.outerHTML,'배치도 · '+(box.dataset.film||''),2);Z.row=null;
+  }
+  function openRow(film,i){
+    const st=rowStore[film];if(!st)return;
+    const bs=bands(st.res.placed,st.S.roll);if(!bs.length)return;
+    i=Math.max(0,Math.min(bs.length-1,i));const g=bs[i];
+    const list=[...g.ps].sort((a,b)=>a.x-b.x||a.y-b.y).map(p=>`<li><b>${esc(p.it.name)} ${circ(p.it.seq)}${p.it.split?` (${p.it.split.i+1}/${p.it.split.n})`:''}</b><span>${fmtU(p.w)}×${fmtU(p.h)}${p.rot?' ↻회전':''}</span></li>`).join('');
+    const html=svgFor(st.res,st.S,st.scraps,g)+`<div class="z-sum">이 줄 세로 ${fmtUu(g.maxH)}${g.free>=1?` · 남는 폭 ${fmtUu(g.free)}`:''} · 조각 ${g.ps.length}장</div><ul class="z-list">${list}</ul>`;
+    $('z-nav').style.display='flex';
+    showZoom(html,`${film} · ${bs.length}줄 중 ${i+1}번째 줄`,1);
+    Z.row={film,i,n:bs.length};
+    $('z-prev').disabled=i<=0;$('z-next').disabled=i>=bs.length-1;
   }
   function closeZoom(fromPop){
     if(!Z)return;Z=null;$('zoom').style.display='none';$('z-in').innerHTML='';document.body.style.overflow='';
     if(!fromPop){try{if(history.state&&history.state.zoom)history.back()}catch(e){}}
   }
   window.addEventListener('popstate',()=>{if(Z)closeZoom(true)});
-  $('result').addEventListener('click',e=>{const b=e.target.closest('.svgbox');if(b)openZoom(b)});
+  $('result').addEventListener('click',e=>{
+    const box=e.target.closest('.svgbox');if(!box)return;
+    if(e.target.closest('.zoom-tip')){openZoom(box);return}
+    const h=e.target.closest('.band-hit');
+    if(h)openRow(box.dataset.film,+h.dataset.b);else openZoom(box);
+  });
+  $('z-prev').addEventListener('click',()=>{if(Z&&Z.row)openRow(Z.row.film,Z.row.i-1)});
+  $('z-next').addEventListener('click',()=>{if(Z&&Z.row)openRow(Z.row.film,Z.row.i+1)});
   $('z-close').addEventListener('click',()=>closeZoom(false));
   $('z-plus').addEventListener('click',()=>Z&&zoomTo(Z.w*1.5));
   $('z-out').addEventListener('click',()=>Z&&zoomTo(Z.w/1.5));
