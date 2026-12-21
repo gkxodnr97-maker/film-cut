@@ -820,21 +820,26 @@
     const l1=`${it.name} ${circ(it.seq)}${it.split?` (${it.split.i+1}/${it.split.n})`:''}`;
     const l2=`${fmtU(p.w)}×${fmtU(p.h)}`;
     const maxFs=R/20,pad=0.88;
-    // 작은 조각도 이름과 규격을 꼭 넣는다. 가로·세로 글씨 중 더 크게 들어가는 쪽을 쓴다.
-    let best=null;
+    // 작은 조각도 이름과 규격을 꼭 넣는다. 자리가 좁으면 한 줄로 "이름  규격"(규격은 조금 띄워서).
+    // 가로·세로 글씨, 한 줄·두 줄 중 글씨가 가장 크게 들어가는 쪽을 쓴다.
+    let best=null;const oneU=textUnits(l1)+1.2+textUnits(l2)*0.85;
     [false,true].forEach(vertical=>{
       const along=(vertical?p.h:p.w)*pad,across=(vertical?p.w:p.h)*pad;
-      const fs=Math.min(maxFs,across/2.1,along/Math.max(textUnits(l1),textUnits(l2)*0.75));
-      if(!best||fs>best.fs*1.05)best={vertical,lines:[l1,l2],fs};
+      const two=Math.min(maxFs,across/2.1,along/Math.max(textUnits(l1),textUnits(l2)*0.75));
+      const one=Math.min(maxFs,across/1.2,along/oneU);
+      if(!best||two>best.fs*1.05)best={vertical,one:false,fs:two};
+      if(one>best.fs*1.15)best={vertical,one:true,fs:one};
     });
     const cx=p.x+p.w/2,cy=p.y+p.h/2;
-    const {vertical,lines,fs}=best;
+    const {vertical,fs}=best;
     const tr=vertical?` transform="rotate(-90 ${cx} ${cy})"`:'';
     let s=`<g${tr}>`;
-    if(lines.length===2){
-      s+=`<text x="${cx}" y="${cy-fs*0.15}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="#1e2124">${esc(lines[0])}</text>`;
-      s+=`<text x="${cx}" y="${cy+fs*0.95}" font-size="${fs*0.75}" text-anchor="middle" fill="#3b3f44">${esc(lines[1])}</text>`;
-    }else s+=`<text x="${cx}" y="${cy+fs*0.35}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="#1e2124">${esc(lines[0])}</text>`;
+    if(best.one){
+      s+=`<text x="${cx}" y="${cy+fs*0.35}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="#1e2124">${esc(l1)}<tspan dx="${fs*1.2}" font-size="${fs*0.85}" font-weight="400" fill="#3b3f44">${esc(l2)}</tspan></text>`;
+    }else{
+      s+=`<text x="${cx}" y="${cy-fs*0.15}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="#1e2124">${esc(l1)}</text>`;
+      s+=`<text x="${cx}" y="${cy+fs*0.95}" font-size="${fs*0.75}" text-anchor="middle" fill="#3b3f44">${esc(l2)}</text>`;
+    }
     return s+'</g>';
   }
 
