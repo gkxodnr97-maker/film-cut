@@ -121,6 +121,16 @@
   .lock-box{width:100%;max-width:340px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px}
   body.locked .wrap{display:none}
   .lbl-row{display:flex;justify-content:space-between;align-items:baseline}
+  /* 배치도 크게 보기 */
+  .svgbox{cursor:zoom-in;position:relative}
+  .zoom-tip{position:absolute;right:8px;top:8px;background:rgba(30,33,36,.72);color:#fff;font-size:12px;padding:3px 8px;border-radius:999px;pointer-events:none}
+  #zoom{position:fixed;inset:0;z-index:30;background:#fbfaf7;display:none;flex-direction:column}
+  .z-top{display:flex;align-items:center;gap:8px;padding:10px 12px 8px;border-bottom:1px solid var(--line);background:#fff}
+  .z-top b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+  .z-top button{font-size:18px;padding:6px 12px;font-weight:700}
+  #z-main{flex:1;overflow:auto;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}
+  #z-in{padding:10px}#z-in svg{display:block;height:auto}
+  .z-hint{font-size:12px;color:var(--sub);text-align:center;padding:6px 10px calc(6px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -227,6 +237,11 @@
       <button class="danger" id="del-site">현장 삭제</button>
     </div>
   </div>
+</div>
+<div id="zoom">
+  <div class="z-top"><button class="ghost" id="z-close" style="font-size:15px">✕</button><b id="z-title"></b><button class="ghost" id="z-out">−</button><button class="ghost" id="z-plus">+</button></div>
+  <div id="z-main"><div id="z-in"></div></div>
+  <div class="z-hint">두 손가락으로 벌리거나 + − 버튼으로 크기를 바꿔요</div>
 </div>
 <div class="toast" id="toast"></div>
 <div id="lock" style="display:none">
@@ -804,21 +819,15 @@
     const it=p.it;
     const l1=`${it.name} ${circ(it.seq)}${it.split?` (${it.split.i+1}/${it.split.n})`:''}`;
     const l2=`${fmtU(p.w)}×${fmtU(p.h)}`;
-    const maxFs=R/20,minFs=R/95,pad=0.88;
+    const maxFs=R/20,pad=0.88;
+    // 작은 조각도 이름과 규격을 꼭 넣는다. 가로·세로 글씨 중 더 크게 들어가는 쪽을 쓴다.
     let best=null;
-    const tryOpt=(vertical,lines,fs)=>{if(fs>=minFs&&(!best||fs>best.fs*1.05||(fs>=best.fs*0.9&&lines.length>best.lines.length)))best={vertical,lines,fs}};
     [false,true].forEach(vertical=>{
       const along=(vertical?p.h:p.w)*pad,across=(vertical?p.w:p.h)*pad;
-      // 두 줄: 번호+이름 / 크기
-      tryOpt(vertical,[l1,l2],Math.min(maxFs,across/2.5,along/Math.max(textUnits(l1),textUnits(l2)*0.75)));
-      // 한 줄: 번호+이름
-      tryOpt(vertical,[l1],Math.min(maxFs,across/1.25,along/textUnits(l1)));
+      const fs=Math.min(maxFs,across/2.1,along/Math.max(textUnits(l1),textUnits(l2)*0.75));
+      if(!best||fs>best.fs*1.05)best={vertical,lines:[l1,l2],fs};
     });
     const cx=p.x+p.w/2,cy=p.y+p.h/2;
-    if(!best){ // 너무 작으면 번호만
-      const fs=Math.max(R/110,Math.min(p.w,p.h)*0.6);
-      return `<text x="${cx}" y="${cy+fs*0.35}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="#1e2124">${circ(it.seq)}</text>`;
-    }
     const {vertical,lines,fs}=best;
     const tr=vertical?` transform="rotate(-90 ${cx} ${cy})"`:'';
     let s=`<g${tr}>`;
@@ -880,7 +889,7 @@
         b+=`<div class="cmp">${lines.join('<br>')}</div>`;
       }
       if(S.rollLen>0&&lenM>S.rollLen)b+=`<div class="warns">⚠ 실제 소모량이 롤 한 개(${S.rollLen}m)를 넘어요</div>`;
-      b+=`<div class="layout-wrap"><div class="svgbox">${svgFor(res,S,scraps)}</div><div>
+      b+=`<div class="layout-wrap"><div class="svgbox" data-film="${esc(film)}"><span class="zoom-tip">눌러서 크게 보기</span>${svgFor(res,S,scraps)}</div><div>
         <div class="scroll-x"><table class="cut">
         <thead><tr><th>#</th><th>조각</th><th>실측</th><th>재단</th><th>위치 (왼쪽, 시작)</th></tr></thead><tbody>`;
       txt.push(`[필름: ${film}] ${MODE_NAME[db.mode]} 배치 / 롤폭 ${fmtUu(S.roll)} / 실제 소모량 ${lenM.toFixed(2)}m / 청구 ${billM}m${S.price>0?` (${fmt(cost)}원)`:''} / 효율 ${eff.toFixed(0)}% / 칼질 ${res.work.n}회`);
@@ -1016,6 +1025,43 @@
   twoTap($('sync-disconnect'),'이 기기 연결 끊기',()=>{sync={};saveSync();setSync('none','연결을 끊었어요. 이 기기의 기록은 그대로 남아 있어요.')});
   window.addEventListener('online',doSync);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')doSync()});
+
+  // ---------- 배치도 크게 보기 ----------
+  let Z=null; // {w}
+  function zoomTo(w,cx,cy){
+    const main=$('z-main'),svg=$('z-in').querySelector('svg');if(!Z||!svg)return;
+    const base=main.clientWidth-20;w=Math.max(base,Math.min(base*8,w));
+    if(cx==null){cx=main.clientWidth/2;cy=main.clientHeight/2}
+    const k=w/Z.w,sx=main.scrollLeft+cx,sy=main.scrollTop+cy;
+    Z.w=w;svg.style.width=w+'px';
+    main.scrollLeft=sx*k-cx;main.scrollTop=sy*k-cy;
+  }
+  function openZoom(box){
+    const svg=box.querySelector('svg');if(!svg)return;
+    $('z-in').innerHTML=svg.outerHTML;$('z-title').textContent='배치도 · '+(box.dataset.film||'');
+    $('zoom').style.display='flex';document.body.style.overflow='hidden';
+    const main=$('z-main');Z={w:main.clientWidth-20};
+    const zs=$('z-in').querySelector('svg');zs.style.width=Z.w+'px';main.scrollTop=0;main.scrollLeft=0;
+    zoomTo(Z.w*2,0,0);
+    try{history.pushState({zoom:1},'',location.href)}catch(e){}
+  }
+  function closeZoom(fromPop){
+    if(!Z)return;Z=null;$('zoom').style.display='none';$('z-in').innerHTML='';document.body.style.overflow='';
+    if(!fromPop){try{if(history.state&&history.state.zoom)history.back()}catch(e){}}
+  }
+  window.addEventListener('popstate',()=>{if(Z)closeZoom(true)});
+  $('result').addEventListener('click',e=>{const b=e.target.closest('.svgbox');if(b)openZoom(b)});
+  $('z-close').addEventListener('click',()=>closeZoom(false));
+  $('z-plus').addEventListener('click',()=>Z&&zoomTo(Z.w*1.5));
+  $('z-out').addEventListener('click',()=>Z&&zoomTo(Z.w/1.5));
+  {
+    const main=$('z-main');let pin=null;
+    const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
+    main.addEventListener('touchstart',e=>{if(e.touches.length===2&&Z){const r=main.getBoundingClientRect();pin={d:dist(e.touches),w:Z.w,cx:(e.touches[0].clientX+e.touches[1].clientX)/2-r.left,cy:(e.touches[0].clientY+e.touches[1].clientY)/2-r.top}}},{passive:true});
+    main.addEventListener('touchmove',e=>{if(pin&&e.touches.length===2){e.preventDefault();zoomTo(pin.w*dist(e.touches)/pin.d,pin.cx,pin.cy)}},{passive:false});
+    main.addEventListener('touchend',e=>{if(e.touches.length<2)pin=null});
+    main.addEventListener('wheel',e=>{if(!Z||!e.ctrlKey)return;e.preventDefault();const r=main.getBoundingClientRect();zoomTo(Z.w*(e.deltaY<0?1.15:1/1.15),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+  }
 
   // ---------- start ----------
   paintUnit();paintMode();route();
