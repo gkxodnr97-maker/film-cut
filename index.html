@@ -121,32 +121,6 @@
   .lock-box{width:100%;max-width:340px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px}
   body.locked .wrap{display:none}
   .lbl-row{display:flex;justify-content:space-between;align-items:baseline}
-  /* 단계별 재단 안내 */
-  .guide-btn{width:100%;font-size:16px;font-weight:700;padding:12px;margin:-2px 0 12px}
-  #guide{position:fixed;inset:0;z-index:30;background:#fbfaf7;display:none;flex-direction:column}
-  .g-top{display:flex;align-items:center;gap:8px;padding:10px 12px 8px;border-bottom:1px solid var(--line);background:#fff}
-  .g-top b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
-  .g-top .g-count{font-weight:700;color:var(--accent);font-size:15px;flex:none}
-  .g-prog{height:5px;background:#e8e6e0}.g-prog div{height:100%;background:var(--accent);transition:width .2s}
-  #g-main{flex:1;overflow:auto;padding:12px 14px;max-width:760px;width:100%;margin:0 auto}
-  .g-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:10px}
-  .g-kind{font-size:15px;font-weight:700;color:#2e5c95}.g-kind span{font-weight:400;color:var(--sub);font-size:13px}
-  .g-from{font-size:15px;color:var(--sub);margin-top:6px}
-  .g-big{font-size:34px;line-height:1.2;font-weight:400;margin:2px 0 6px;word-break:keep-all}
-  .g-big b{font-weight:800}.g-pm{font-weight:800;color:#d2483a;white-space:nowrap}
-  .g-sub{font-size:14px;color:var(--sub)}
-  .g-hold{font-size:13px;margin-top:8px;background:#eef3fa;color:#2e5c95;border-radius:8px;padding:6px 9px}
-  .g-out{list-style:none;padding:0;margin:10px 0 0}.g-out li{padding:5px 0;font-size:15px;border-top:1px solid #f0eee9}
-  .g-scr{color:var(--sub);font-size:13px!important}
-  .g-ol{padding-left:20px;margin:10px 0;font-size:14px}.g-ol li{margin-bottom:5px}
-  .g-set{display:flex;align-items:center;gap:6px;font-size:14px;margin-top:6px}.g-set input{width:80px}
-  .g-sum{font-size:14px;margin-top:10px;font-weight:600}
-  .g-svg{background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px}
-  .g-svg svg{width:100%;height:auto;display:block}
-  .g-nav{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:#fff}
-  .g-nav button{font-size:17px;padding:14px 10px;font-weight:700}
-  .g-nav #g-prev{flex:1}.g-nav #g-next{flex:2}
-  .g-nav button:disabled{opacity:.4}
 </style>
 </head>
 <body>
@@ -253,12 +227,6 @@
       <button class="danger" id="del-site">현장 삭제</button>
     </div>
   </div>
-</div>
-<div id="guide">
-  <div class="g-top"><button class="ghost" id="g-close" style="padding:6px 10px">✕</button><b id="g-title"></b><button class="ghost" id="g-restart" style="padding:6px 8px;font-size:13px">처음부터</button><span class="g-count" id="g-count"></span></div>
-  <div class="g-prog"><div id="g-bar"></div></div>
-  <div id="g-main"></div>
-  <div class="g-nav"><button id="g-prev">← 이전</button><button class="pri" id="g-next">다음 →</button></div>
 </div>
 <div class="toast" id="toast"></div>
 <div id="lock" style="display:none">
@@ -756,10 +724,41 @@
     return segs.filter(s=>s.free>=1);
   }
 
+  // 같은 이름 조각 안에서 몇 번째인지 (목록에 적은 순서대로) 동그라미 숫자로
+  function circ(n){
+    if(n>=1&&n<=20)return String.fromCharCode(0x245F+n);
+    if(n>=21&&n<=35)return String.fromCharCode(0x3250+n-20);
+    if(n>=36&&n<=50)return String.fromCharCode(0x32B0+n-35);
+    return '('+n+')';
+  }
+  function seqBase(pieces){ // 조각 줄 번호 → 같은 이름 안에서 앞에 몇 개 있었는지
+    const cnt={},base=[];
+    pieces.forEach((p,pi)=>{
+      const w=+p.w,h=+p.h;const nm=(p.name||'').trim()||('조각 '+(pi+1));
+      base[pi]=cnt[nm]||0;
+      if(w>0&&h>0)cnt[nm]=(cnt[nm]||0)+Math.max(1,Math.floor(+p.qty||1));
+    });
+    return base;
+  }
+  // 세로로 겹치는 조각끼리 한 줄로 묶는다
+  function bands(placed,R){
+    const ps=[...placed].sort((a,b)=>a.y-b.y);const out=[];
+    ps.forEach(p=>{
+      const last=out[out.length-1];
+      if(last&&p.y<last.y1-0.5){last.y1=Math.max(last.y1,p.y+p.h);last.ps.push(p)}
+      else out.push({y0:p.y,y1:p.y+p.h,ps:[p]});
+    });
+    out.forEach(b=>{
+      b.maxH=Math.max(...b.ps.map(p=>p.h));
+      b.free=Math.round(R-Math.max(...b.ps.map(p=>p.x+p.w)));
+    });
+    return out;
+  }
+
   // ---------- render ----------
   function svgFor(res,S,scraps){
     const R=S.roll,L=Math.max(res.len,100),m=S.margin;
-    const padL=R*0.16,padT=R*0.06,padR=R*0.24;
+    const padL=R*0.30,padT=R*0.06,padR=R*0.26;
     const fsR=R/26;
     let s=`<svg viewBox="${-padL} ${-padT} ${R+padL+padR} ${L+padT*2}" xmlns="http://www.w3.org/2000/svg">`;
     s+=`<defs><pattern id="hatch" width="${R/60}" height="${R/60}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="${R/60}" stroke="#d2483a" stroke-opacity=".28" stroke-width="${R/240}"/></pattern></defs>`;
@@ -783,17 +782,17 @@
       }
       s+=pieceLabel(p,R);
     });
-    // scrap labels on the right side, outside the roll
-    const fsS=fsR*0.82;let lastY=-1e9;
-    scraps.forEach(g=>{
-      const h=g.y1-g.y0, my=g.y0+h/2, bx=R+R*0.025;
-      s+=`<line x1="${bx}" x2="${bx}" y1="${g.y0+R/200}" y2="${g.y1-R/200}" stroke="#d2483a" stroke-width="${R/300}"/>`;
-      s+=`<line x1="${bx-R*0.012}" x2="${bx+R*0.012}" y1="${g.y0+R/200}" y2="${g.y0+R/200}" stroke="#d2483a" stroke-width="${R/300}"/>`;
-      s+=`<line x1="${bx-R*0.012}" x2="${bx+R*0.012}" y1="${g.y1-R/200}" y2="${g.y1-R/200}" stroke="#d2483a" stroke-width="${R/300}"/>`;
-      if(my-lastY>fsS*2.2&&h>fsS*0.9){
-        s+=`<text x="${bx+R*0.03}" y="${my-fsS*0.15}" font-size="${fsS}" font-weight="700" fill="#d2483a">폭 ${fmtU(g.free)}</text>`;
-        s+=`<text x="${bx+R*0.03}" y="${my+fsS*0.95}" font-size="${fsS*0.78}" fill="#a2463b">길이 ${fmtU(h)}</text>`;
-        lastY=my;
+    // 줄마다: 왼쪽에 가장 긴 세로, 오른쪽에 남는 폭
+    const fsB=fsR,bx=-R*0.14,rx=R+R*0.025;
+    bands(res.placed,R).forEach(g=>{
+      const top=g.y0,bot=g.y0+g.maxH,my=(top+bot)/2,fs=Math.max(R/110,Math.min(fsB,(bot-top)*0.8));
+      s+=`<line x1="${bx}" x2="${bx}" y1="${top+R/200}" y2="${bot-R/200}" stroke="#2e5c95" stroke-width="${R/300}"/>`;
+      s+=`<line x1="${bx-R*0.012}" x2="${bx+R*0.012}" y1="${top+R/200}" y2="${top+R/200}" stroke="#2e5c95" stroke-width="${R/300}"/>`;
+      s+=`<line x1="${bx-R*0.012}" x2="${bx+R*0.012}" y1="${bot-R/200}" y2="${bot-R/200}" stroke="#2e5c95" stroke-width="${R/300}"/>`;
+      s+=`<text x="${bx-R*0.025}" y="${my+fs*0.35}" font-size="${fs}" font-weight="700" text-anchor="end" fill="#2e5c95">${fmtU(g.maxH)}</text>`;
+      if(g.free>=1){
+        const fr=Math.max(R/110,Math.min(fsB,(g.y1-g.y0)*0.8)),mr=(g.y0+g.y1)/2;
+        s+=`<text x="${rx}" y="${mr+fr*0.35}" font-size="${fr}" font-weight="700" fill="#d2483a">남는 폭 ${fmtU(g.free)}</text>`;
       }
     });
     return s+'</svg>';
@@ -803,7 +802,7 @@
   function textUnits(t){let n=0;for(const ch of t)n+=/[ㄱ-힝]/.test(ch)?0.95:(/[ .,()×/#]/.test(ch)?0.35:0.6);return n}
   function pieceLabel(p,R){
     const it=p.it;
-    const l1=`${p.no} ${it.name}${it.split?` (${it.split.i+1}/${it.split.n})`:''}${p.rot?' ↻':''}`;
+    const l1=`${it.name} ${circ(it.seq)}${it.split?` (${it.split.i+1}/${it.split.n})`:''}`;
     const l2=`${fmtU(p.w)}×${fmtU(p.h)}`;
     const maxFs=R/20,minFs=R/95,pad=0.88;
     let best=null;
@@ -818,7 +817,7 @@
     const cx=p.x+p.w/2,cy=p.y+p.h/2;
     if(!best){ // 너무 작으면 번호만
       const fs=Math.max(R/110,Math.min(p.w,p.h)*0.6);
-      return `<text x="${cx}" y="${cy+fs*0.35}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="#1e2124">${p.no}</text>`;
+      return `<text x="${cx}" y="${cy+fs*0.35}" font-size="${fs}" font-weight="700" text-anchor="middle" fill="#1e2124">${circ(it.seq)}</text>`;
     }
     const {vertical,lines,fs}=best;
     const tr=vertical?` transform="rotate(-90 ${cx} ${cy})"`:'';
@@ -834,15 +833,16 @@
   function compute(){
     if(!cur)return;
     const S=cur.settings,out=$('result');
-    const groups={},GS={},warns=[];
+    const groups={},GS={},warns=[];const sb=seqBase(cur.pieces);
     [...new Set(cur.pieces.map(filmName))].forEach(name=>{
       const c=filmCfg(name);const S2=Object.assign({},S,{roll:c.roll,price:c.price});
       const e=expand(cur.pieces,S2,name);
+      e.items.forEach(it=>it.seq=sb[it.pi]+(it.copy||1));
       if(e.items.length){groups[name]=e.items;GS[name]=S2}
       e.warns.forEach(w=>warns.push(w));
     });
     if(!Object.keys(groups).length){out.innerHTML='<div class="empty">조각의 가로·세로를 입력하면 여기에 배치표가 나옵니다</div>';lastText='';cur.summary=null;saveLocal();return}
-    let html='';const txt=[];const u=U();Object.keys(lastRes).forEach(k=>delete lastRes[k]);
+    let html='';const txt=[];const u=U();
     txt.push(`■ ${cur.name||'현장'}${cur.date?' ('+cur.date+')':''}`);
     if(warns.length)html+=`<div class="warns">${warns.map(w=>`<div>⚠ ${esc(w)}</div>`).join('')}</div>`;
     let totalLen=0,totalBill=0,totalCost=0;const blocks=[];
@@ -879,15 +879,13 @@
         });
         b+=`<div class="cmp">${lines.join('<br>')}</div>`;
       }
-      lastRes[film]={res,S};
-      b+=`<button class="pri guide-btn" data-film="${esc(film)}">✂ 재단 시작 (칼선 하나씩 안내)</button>`;
       if(S.rollLen>0&&lenM>S.rollLen)b+=`<div class="warns">⚠ 실제 소모량이 롤 한 개(${S.rollLen}m)를 넘어요</div>`;
       b+=`<div class="layout-wrap"><div class="svgbox">${svgFor(res,S,scraps)}</div><div>
         <div class="scroll-x"><table class="cut">
         <thead><tr><th>#</th><th>조각</th><th>실측</th><th>재단</th><th>위치 (왼쪽, 시작)</th></tr></thead><tbody>`;
       txt.push(`[필름: ${film}] ${MODE_NAME[db.mode]} 배치 / 롤폭 ${fmtUu(S.roll)} / 실제 소모량 ${lenM.toFixed(2)}m / 청구 ${billM}m${S.price>0?` (${fmt(cost)}원)`:''} / 효율 ${eff.toFixed(0)}% / 칼질 ${res.work.n}회`);
       res.placed.forEach(p=>{
-        const it=p.it,nm=it.name+(it.copy?` #${it.copy}`:'')+(it.split?` (${it.split.i+1}/${it.split.n} ${it.split.axis} 이음)`:'');
+        const it=p.it,nm=`${it.name} ${circ(it.seq)}`+(it.split?` (${it.split.i+1}/${it.split.n} ${it.split.axis} 이음)`:'');
         b+=`<tr><td><span class="idx" style="background:${COLORS[it.pi%COLORS.length]}">${p.no}</span></td>
           <td>${esc(nm)}</td><td>${fmtU(it.real[0])}×${fmtU(it.real[1])}</td>
           <td>${fmtU(p.w)}×${fmtU(p.h)}${p.rot?' <span class="rot">↻회전</span>':''}</td>
@@ -895,17 +893,6 @@
         txt.push(` ${p.no}. ${nm} | 실측 ${fmtU(it.real[0])}×${fmtU(it.real[1])}${u} → 재단 ${fmtU(p.w)}×${fmtU(p.h)}${u}${p.rot?' (회전)':''} | 위치 ${fmtU(p.x)}, ${fmtU(p.y)}${u}`);
       });
       b+=`</tbody></table></div>`;
-      // scrap table
-      b+=`<div class="sub-h">오른쪽 자투리 (구간별 남는 폭)</div>`;
-      if(scraps.length){
-        b+=`<div class="scroll-x"><table class="cut"><thead><tr><th>구간 (롤 시작부터)</th><th>길이</th><th>남는 폭</th></tr></thead><tbody>`;
-        txt.push(` - 오른쪽 자투리`);
-        scraps.forEach(g=>{
-          b+=`<tr><td>${fmtU(g.y0)} ~ ${fmtU(g.y1)}</td><td>${fmtU(g.y1-g.y0)}</td><td class="scrap-w">${fmtU(g.free)}</td></tr>`;
-          txt.push(`   ${fmtU(g.y0)}~${fmtU(g.y1)}${u}: 폭 ${fmtU(g.free)}${u} × 길이 ${fmtU(g.y1-g.y0)}${u}`);
-        });
-        b+=`</tbody></table></div>`;
-      }else b+=`<div class="hint" style="margin-top:0">롤 폭을 끝까지 다 써서 오른쪽 자투리가 없어요.</div>`;
       b+=`<div class="hint">단위 ${u}. 재단 크기는 롤 폭 방향 × 길이 방향입니다. 위치는 롤 왼쪽 끝과 롤 시작점에서 잰 거리이고, 점선은 실측 크기입니다. 빗금 친 부분이 오른쪽 자투리입니다.</div></div></div></div>`;
       txt.push('');blocks.push(b);
     });
@@ -1029,231 +1016,6 @@
   twoTap($('sync-disconnect'),'이 기기 연결 끊기',()=>{sync={};saveSync();setSync('none','연결을 끊었어요. 이 기기의 기록은 그대로 남아 있어요.')});
   window.addEventListener('online',doSync);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')doSync()});
-
-  // ---------- 단계별 재단 안내 ----------
-  // 필름 뒷면 눈금(10cm 굵은선, 1cm 작은 눈금, 숫자 없음)을 기준으로 칼선 하나씩 안내한다.
-  // 위치는 "지금 들고 있는 필름의 끝에서 N번째 굵은선 + k칸"으로 말하고, 6칸 이상이면 다음 굵은선에서 거꾸로 센다.
-  const GKEY='filmcut-guide-v1';
-  let gst={};try{gst=JSON.parse(localStorage.getItem(GKEY))||{}}catch(e){}
-  if(!gst.prog||typeof gst.prog!=='object')gst.prog={};
-  if(!(gst.first>=0&&gst.first<100))gst.first=10; // 왼쪽 끝에서 첫 굵은선까지(mm). 기본 1cm(122cm 롤은 양쪽 1cm씩 남음)
-  const saveG=()=>{try{localStorage.setItem(GKEY,JSON.stringify(gst))}catch(e){}};
-  const lastRes={}; // 필름 이름 → {res,S}
-  const GINF=1e9;
-
-  // 배치를 끝까지 쭉 자르는 칼선 순서로 바꾼다 (롤에서 띠를 끊고 → 띠 안을 나누고 → 다음 띠)
-  function cutPlan(placed,R,L){
-    const E=0.5,steps=[];let bad=false;
-    const rects=placed.map(p=>({x0:p.x,y0:p.y,x1:p.x+p.w,y1:p.y+p.h,p}));
-    const fits=(r,x0,y0,x1,y1)=>Math.abs(r.x0-x0)<=E&&Math.abs(r.y0-y0)<=E&&Math.abs(r.x1-x1)<=E&&Math.abs(r.y1-y1)<=E;
-    // 칼선 하나 기록. a = 위/왼쪽 부분, b = 아래/오른쪽 부분
-    function emit(dir,at,x0,y0,x1,y1,A,B){
-      const st={dir,at,x0,y0,x1,y1,done:[],scrap:[],rest:false};
-      const parts=dir==='h'?[[x0,y0,x1,at,A],[x0,at,x1,y1,B]]:[[x0,y0,at,y1,A],[at,y0,x1,y1,B]];
-      parts.forEach(([a0,b0,a1,b1,ps])=>{
-        if(ps.length===1&&fits(ps[0],a0,b0,a1,b1))st.done.push(ps[0].p);
-        else if(!ps.length){if(b1>=GINF)st.rest=true;else if(a1-a0>=1&&b1-b0>=1)st.scrap.push({w:a1-a0,h:b1-b0})}
-      });
-      steps.push(st);
-    }
-    function leaf(x0,y0,x1,y1,r){
-      const ps=[r];
-      if(r.x0>x0+E){emit('v',r.x0,x0,y0,x1,y1,[],ps);x0=r.x0}
-      if(r.x1<x1-E){emit('v',r.x1,x0,y0,x1,y1,ps,[]);x1=r.x1}
-      if(r.y0>y0+E){emit('h',r.y0,x0,y0,x1,y1,[],ps);y0=r.y0}
-      if(r.y1<y1-E){emit('h',r.y1,x0,y0,x1,y1,ps,[]);y1=r.y1}
-    }
-    function rec(x0,y0,x1,y1,ps,depth){
-      if(!ps.length||depth>500)return;
-      if(ps.length===1){
-        const r=ps[0];
-        if(y1>=GINF){emit('h',r.y1,x0,y0,x1,y1,ps,[]);y1=r.y1}
-        leaf(x0,y0,x1,y1,r);return;
-      }
-      const ys=[...new Set(ps.map(p=>p.y1))].sort((a,b)=>a-b);
-      for(const c of ys){if(c>=y1-E)continue;
-        if(ps.every(p=>p.y1<=c+E||p.y0>=c-E)){
-          const A=ps.filter(p=>p.y1<=c+E),B=ps.filter(p=>p.y0>=c-E);
-          emit('h',c,x0,y0,x1,y1,A,B);rec(x0,y0,x1,c,A,depth+1);rec(x0,c,x1,y1,B,depth+1);return}}
-      const xs=[...new Set(ps.map(p=>p.x1))].sort((a,b)=>a-b);
-      for(const c of xs){if(c>=x1-E)continue;
-        if(ps.every(p=>p.x1<=c+E||p.x0>=c-E)){
-          const A=ps.filter(p=>p.x1<=c+E),B=ps.filter(p=>p.x0>=c-E);
-          emit('v',c,x0,y0,x1,y1,A,B);rec(x0,y0,c,y1,A,depth+1);rec(c,y0,x1,y1,B,depth+1);return}}
-      // 끝까지 쭉 잘리지 않는 배치(지금 계산 방식에서는 나오지 않음): 조각마다 테두리로 안내
-      bad=true;ps.forEach(r=>steps.push({dir:'box',r,x0,y0,x1:x1,y1,done:[r.p],scrap:[],rest:false}));
-    }
-    rec(0,0,R,GINF,rects,0);
-    return {steps,bad};
-  }
-
-  // 눈금 기준 위치: c = 칼선 위치, e = 지금 필름의 기준 끝, g = 굵은선 시작 위치(굵은선은 g + 10cm×j)
-  function gridRef(c,e,g){
-    const q=(e-g)/100,aligned=Math.abs(q-Math.round(q))*100<=0.5,base=aligned?Math.round(q):Math.floor(q);
-    const lo=Math.floor((c-g+0.5)/100),k=c-(g+lo*100);
-    const A=(lo-base>=1||(lo-base===0&&aligned))?{n:lo-base,d:k}:{edge:true,n:0,d:c-e};
-    const B={n:Math.max(lo+1-base,0),d:k-100};
-    const o=Math.abs(A.d)<=Math.abs(B.d)?A:B;
-    const cm=v=>nf1.format(Math.round(Math.abs(v))/10);
-    const name=o.n===0?(aligned&&!o.edge?'끝선':'끝'):`${o.n}번 굵은선`;
-    const on=Math.abs(o.d)<0.5;
-    return {n:o.n,d:o.d,edge:!!o.edge,lineAt:o.edge?e:c-o.d,
-      html:on?`<b>${name}</b> 바로 위`:`<b>${name}</b> <span class="g-pm">${o.d>0?'+':'−'} ${cm(o.d)}</span>`,
-      text:on?`${name} 바로 위`:`${name} ${o.d>0?'+':'−'} ${cm(o.d)}칸`};
-  }
-  const gOffX=()=>((gst.first||0)%100);
-  const cmT=mm=>nf1.format(Math.round(mm)/10);
-  const pName=p=>{const it=p.it;return `${p.no}번 ${it.name}${it.copy?' #'+it.copy:''}${it.split?` (${it.split.i+1}/${it.split.n})`:''}`};
-
-  let G=null; // 열려 있는 안내 {film,res,S,steps,i,key}
-  function guideKey(film){return (cur?cur.id:'')+'|'+film}
-  function openGuide(film){
-    const lr=lastRes[film];if(!lr)return;
-    const {res,S}=lr;const plan=cutPlan(res.placed,S.roll,res.len);
-    const key=guideKey(film);const sig=plan.steps.length+':'+Math.round(res.len)+':'+res.placed.length;
-    const pr=gst.prog[key];
-    G={film,res,S,steps:plan.steps,bad:plan.bad,key,sig,i:(pr&&pr.sig===sig)?Math.min(pr.i,plan.steps.length+1):0};
-    $('guide').style.display='flex';document.body.style.overflow='hidden';
-    try{history.pushState({guide:1},'',location.href)}catch(e){}
-    wake(true);paintGuide();
-    if(G.i>0)toast('하던 단계부터 이어서 보여 드려요');
-  }
-  function closeGuide(fromPop){
-    if(!G)return;G=null;$('guide').style.display='none';document.body.style.overflow='';wake(false);
-    if(!fromPop){try{if(history.state&&history.state.guide)history.back()}catch(e){}}
-  }
-  window.addEventListener('popstate',()=>{if(G)closeGuide(true)});
-  let wl=null;
-  async function wake(on){
-    try{if(on){if('wakeLock' in navigator&&!wl){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>{wl=null})}}
-      else if(wl){await wl.release();wl=null}}catch(e){}
-  }
-  document.addEventListener('visibilitychange',()=>{if(G&&document.visibilityState==='visible')wake(true)});
-  function goStep(d){
-    if(!G)return;const max=G.steps.length+1;
-    G.i=Math.max(0,Math.min(max,G.i+d));
-    gst.prog[G.key]={sig:G.sig,i:G.i,t:Date.now()};
-    // 오래된 진행 기록 정리(최근 30개만)
-    const ks=Object.keys(gst.prog);if(ks.length>30)ks.sort((a,b)=>(gst.prog[a].t||0)-(gst.prog[b].t||0)).slice(0,ks.length-30).forEach(k=>delete gst.prog[k]);
-    saveG();paintGuide();$('g-main').scrollTop=0;
-  }
-
-  function paintGuide(){
-    const {steps,i,res,S,film}=G;const n=steps.length;
-    $('g-title').textContent=`${film} · 칼질 ${n}번`;
-    $('g-count').textContent=i===0?'준비':i>n?'끝':`${i} / ${n}`;
-    $('g-bar').style.width=(Math.min(i,n)/Math.max(n,1)*100)+'%';
-    $('g-prev').disabled=i===0;
-    $('g-next').textContent=i===0?'시작하기 →':i>=n?(i>n?'닫기':'마지막 완료 →'):'자름, 다음 →';
-    const doneSet=new Set();for(let k=0;k<Math.min(i-1,n);k++)steps[k].done.forEach(p=>doneSet.add(p));
-    let h='';
-    if(i===0){
-      h+=`<div class="g-card"><div class="g-kind">준비</div>
-        <div class="g-big" style="font-size:22px">필름 뒷면이 위로 오게 펴고 시작하세요</div>
-        <ol class="g-ol">
-          <li>롤 끝이 굵은선에 맞게 잘려 있지 않으면, 끝에서 가장 가까운 굵은선을 따라 일자로 잘라 <b>시작선</b>을 만드세요.</li>
-          <li>위치는 늘 <b>지금 들고 있는 필름의 왼쪽 끝 또는 위쪽 끝</b>에서 셉니다. 끝 다음에 나오는 굵은선이 1번, 그다음이 2번이에요.</li>
-          <li><b>+3</b>은 그 굵은선에서 작은 칸 3개 더 가기, <b>−2</b>는 그 굵은선에서 2칸 돌아오기예요. 6칸 넘게 세는 일은 없어요.</li>
-          <li>칼선은 항상 필름 끝에서 끝까지 일자로 쭉 잘라요. 양 끝 두 곳에 점 찍고 자를 대고 자르세요.</li>
-        </ol>
-        <label class="g-set">왼쪽 끝에서 첫 굵은선까지 <input id="g-first" type="number" inputmode="decimal" step="0.1" min="0" max="9.9" value="${cmT(gst.first)}"> cm</label>
-        <div class="hint" style="margin-top:4px">122cm 롤은 양쪽 끝에서 1cm씩 남으니 보통 1 그대로 두면 돼요. 롤마다 다르면 재서 바꾸세요 (끝이 바로 굵은선이면 0).</div>
-        <div class="g-sum">조각 ${res.placed.length}장 · 칼질 ${n}번 · 필름 ${cmT(res.len)}cm (롤 폭 ${cmT(S.roll)}cm)</div>
-        ${G.bad?'<div class="warns" style="margin-top:8px">⚠ 일부 조각은 끝까지 쭉 자를 수 없는 배치라 테두리를 따라 자르도록 안내해요.</div>':''}
-      </div>`;
-      $('g-main').innerHTML=h+`<div class="g-svg">${guideSvg(null,doneSet)}</div>`;
-      const inp=$('g-first');
-      inp.addEventListener('change',()=>{const v=parseFloat(inp.value);if(v>=0&&v<10){gst.first=Math.round(v*10);saveG();toast('눈금 위치를 바꿨어요')}else inp.value=cmT(gst.first)});
-      return;
-    }
-    if(i>n){
-      $('g-main').innerHTML=`<div class="g-card"><div class="g-kind">끝</div><div class="g-big">재단 끝! 수고하셨어요</div>
-        <div class="g-sum">조각 ${res.placed.length}장을 모두 잘랐어요. 이름이 다 적혀 있는지 확인하세요.</div></div>
-        <div class="g-svg">${guideSvg(null,doneSet)}</div>`;
-      return;
-    }
-    const st=steps[i-1];
-    if(st.dir==='box'){
-      const r=st.r,p=r.p;
-      h+=`<div class="g-card"><div class="g-kind">테두리 자르기</div><div class="g-big">${esc(pName(p))}</div>
-        <div class="g-sub">왼쪽 끝에서 ${cmT(r.x0)}~${cmT(r.x1)}cm, 시작선에서 ${cmT(r.y0)}~${cmT(r.y1)}cm 네모를 따라 자르세요.</div></div>`;
-    }else{
-      const v=st.dir==='v',y1=st.y1>=GINF?null:st.y1;
-      const ref=v?gridRef(st.at,st.x0,gOffX()):gridRef(st.at,st.y0,0);
-      const w=st.x1-st.x0,hh=y1==null?null:y1-st.y0;
-      const kind=v?'세로로 자르기 <span>(롤 길이 방향 ↕)</span>':(y1==null?'롤에서 끊기 <span>(롤 폭 방향 ↔)</span>':'가로로 자르기 <span>(롤 폭 방향 ↔)</span>');
-      h+=`<div class="g-card"><div class="g-kind">${kind}</div>
-        <div class="g-from">${v?'왼쪽 끝':'위쪽 끝'}에서</div>
-        <div class="g-big">${ref.html}</div>
-        <div class="g-sub">${v?'위·아래':'왼쪽·오른쪽'} 양 끝에 점 찍고 일자로 쭉 · ${v?'왼쪽':'위쪽'} 끝에서 ${cmT(st.at-(v?st.x0:st.y0))}cm</div>
-        <div class="g-hold">지금 자를 필름: 폭 ${cmT(w)}cm × ${y1==null?'롤에 붙은 상태':'길이 '+cmT(hh)+'cm'}</div>`;
-      const out=[];
-      st.done.forEach(p=>out.push(`<li class="g-done"><span class="idx" style="background:${COLORS[p.it.pi%COLORS.length]}">${p.no}</span> <b>${esc(p.it.name)}${p.it.copy?' #'+p.it.copy:''}${p.it.split?` (${p.it.split.i+1}/${p.it.split.n})`:''}</b> ${cmT(p.w)}×${cmT(p.h)} 완성 → 연필로 이름 쓰기</li>`));
-      st.scrap.forEach(s=>out.push(`<li class="g-scr">자투리 ${cmT(s.w)}×${cmT(s.h)}cm</li>`));
-      if(st.rest)out.push(`<li class="g-scr">나머지는 롤에 그대로 두세요</li>`);
-      if(out.length)h+=`<ul class="g-out">${out.join('')}</ul>`;
-      h+=`</div>`;
-    }
-    $('g-main').innerHTML=h+`<div class="g-svg">${guideSvg(st,doneSet)}</div>`;
-  }
-
-  // 안내 그림: 지금 자를 필름을 크게, 칼선은 빨갛게, 끝난 조각은 흐리게, 세는 굵은선에 번호
-  function guideSvg(st,doneSet){
-    const {res,S}=G;const R=S.roll,L=Math.max(res.len,100);
-    let vx0=0,vy0=0,vx1=R,vy1=L;
-    if(st){vx0=st.x0;vy0=st.y0;vx1=st.x1;vy1=st.y1>=GINF?Math.min(L,st.at+Math.max(150,(st.at-st.y0)*0.3)):st.y1}
-    const W=vx1-vx0,H=vy1-vy0,D=Math.max(W,H*0.75,150);
-    const fs=D/18,pad=D*0.05,padL=fs*2.4,padT=fs*2.2;
-    let s=`<svg viewBox="${vx0-padL} ${vy0-padT} ${W+padL+pad} ${H+padT+pad}" xmlns="http://www.w3.org/2000/svg" style="max-height:${st?'48vh':'56vh'}">`;
-    s+=`<rect x="0" y="0" width="${R}" height="${L}" fill="#efece4" stroke="#bdb8ad" stroke-width="${D/300}"/>`;
-    res.placed.forEach(p=>{
-      const dim=doneSet.has(p),now=st&&st.done.includes(p);
-      s+=`<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" fill="${dim?'#e2e0da':COLORS[p.it.pi%COLORS.length]}" fill-opacity="${dim?1:0.9}" stroke="${now?'#1e2124':'#8d8880'}" stroke-width="${D/(now?140:400)}"/>`;
-      const big=Math.min(p.w,p.h)>fs*1.4;
-      const f=Math.min(fs*0.9,Math.min(p.w,p.h)*0.45);
-      const cx=p.x+p.w/2,cy=p.y+p.h/2;
-      if(f>D/90)s+=`<text x="${cx}" y="${cy+f*0.35}" font-size="${f}" font-weight="700" text-anchor="middle" fill="${dim?'#a9a59c':'#1e2124'}">${dim?'✓'+p.no:p.no}</text>`;
-      if(big&&!dim&&p.w>fs*4&&p.h>fs*2.6)s+=`<text x="${cx}" y="${cy+f*1.4}" font-size="${f*0.6}" text-anchor="middle" fill="#3b3f44">${esc(p.it.name.slice(0,10))}</text>`;
-    });
-    if(st&&st.dir!=='box'){
-      const v=st.dir==='v',y1=st.y1>=GINF?L:st.y1;
-      // 지금 자를 필름 테두리
-      s+=`<rect x="${st.x0}" y="${st.y0}" width="${st.x1-st.x0}" height="${y1-st.y0}" fill="none" stroke="#2e5c95" stroke-width="${D/160}" stroke-dasharray="${D/50} ${D/90}"/>`;
-      // 세는 굵은선
-      const g=v?gOffX():0,a0=v?st.x0:st.y0,a1=v?st.x1:y1;
-      const ref=v?gridRef(st.at,st.x0,g):gridRef(st.at,st.y0,0);
-      const q=(a0-g)/100,aligned=Math.abs(q-Math.round(q))*100<=0.5,base=aligned?Math.round(q):Math.floor(q);
-      for(let j=base+1;g+j*100<a1-0.5;j++){
-        const t=g+j*100,num=j-base,isRef=!ref.edge&&num===ref.n;
-        const col=isRef?'#d2483a':'#6b7076',sw=D/(isRef?260:420),every=100>fs*0.75?1:5,lab=isRef||num%every===0;
-        if(v)s+=`<line x1="${t}" x2="${t}" y1="${st.y0}" y2="${y1}" stroke="${col}" stroke-width="${sw}" stroke-opacity="${isRef?0.9:0.55}"/>`
-            +`<text x="${t}" y="${st.y0-fs*0.45}" font-size="${fs*0.62}" text-anchor="middle" fill="${col}" font-weight="${isRef?700:400}">${lab?num:''}</text>`;
-        else s+=`<line y1="${t}" y2="${t}" x1="${st.x0}" x2="${st.x1}" stroke="${col}" stroke-width="${sw}" stroke-opacity="${isRef?0.9:0.55}"/>`
-            +`<text x="${st.x0-fs*0.35}" y="${t+fs*0.22}" font-size="${fs*0.62}" text-anchor="end" fill="${col}" font-weight="${isRef?700:400}">${lab?num:''}</text>`;
-      }
-      // 기준선 ~ 칼선 사이 (세는 칸)
-      const la=ref.lineAt,lo=Math.min(la,st.at),hi=Math.max(la,st.at);
-      if(hi-lo>0.5){
-        if(v)s+=`<rect x="${lo}" y="${st.y0}" width="${hi-lo}" height="${y1-st.y0}" fill="#d2483a" fill-opacity=".14"/>`;
-        else s+=`<rect y="${lo}" x="${st.x0}" height="${hi-lo}" width="${st.x1-st.x0}" fill="#d2483a" fill-opacity=".14"/>`;
-      }
-      // 칼선 + 양 끝 점
-      const lw=D/90,dr=D/55;
-      if(v)s+=`<line x1="${st.at}" x2="${st.at}" y1="${st.y0}" y2="${y1}" stroke="#d2483a" stroke-width="${lw}"/>`
-          +`<circle cx="${st.at}" cy="${st.y0}" r="${dr}" fill="#d2483a"/><circle cx="${st.at}" cy="${y1}" r="${dr}" fill="#d2483a"/>`;
-      else s+=`<line y1="${st.at}" y2="${st.at}" x1="${st.x0}" x2="${st.x1}" stroke="#d2483a" stroke-width="${lw}"/>`
-          +`<circle cy="${st.at}" cx="${st.x0}" r="${dr}" fill="#d2483a"/><circle cy="${st.at}" cx="${st.x1}" r="${dr}" fill="#d2483a"/>`;
-      if(st.y1>=GINF)s+=`<text x="${(st.x0+st.x1)/2}" y="${vy1+pad*0.8}" font-size="${fs*0.55}" text-anchor="middle" fill="#6b7076">↓ 롤 계속</text>`;
-    }else if(st&&st.dir==='box'){
-      const r=st.r;s+=`<rect x="${r.x0}" y="${r.y0}" width="${r.x1-r.x0}" height="${r.y1-r.y0}" fill="none" stroke="#d2483a" stroke-width="${D/90}"/>`;
-    }
-    return s+'</svg>';
-  }
-  $('result').addEventListener('click',e=>{const b=e.target.closest('.guide-btn');if(b)openGuide(b.dataset.film)});
-  $('g-close').addEventListener('click',()=>closeGuide(false));
-  $('g-prev').addEventListener('click',()=>goStep(-1));
-  $('g-next').addEventListener('click',()=>{if(G&&G.i>G.steps.length)closeGuide(false);else goStep(1)});
-  $('g-restart').addEventListener('click',()=>{if(G){G.i=1;goStep(-1)}});
 
   // ---------- start ----------
   paintUnit();paintMode();route();
