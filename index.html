@@ -896,18 +896,17 @@
       if(S.rollLen>0&&lenM>S.rollLen)b+=`<div class="warns">⚠ 실제 소모량이 롤 한 개(${S.rollLen}m)를 넘어요</div>`;
       b+=`<div class="layout-wrap"><div class="svgbox" data-film="${esc(film)}"><span class="zoom-tip">눌러서 크게 보기</span>${svgFor(res,S,scraps)}</div><div>
         <div class="scroll-x"><table class="cut">
-        <thead><tr><th>#</th><th>조각</th><th>실측</th><th>재단</th><th>위치 (왼쪽, 시작)</th></tr></thead><tbody>`;
+        <thead><tr><th>#</th><th>조각</th><th>실측</th><th>재단</th></tr></thead><tbody>`;
       txt.push(`[필름: ${film}] ${MODE_NAME[db.mode]} 배치 / 롤폭 ${fmtUu(S.roll)} / 실제 소모량 ${lenM.toFixed(2)}m / 청구 ${billM}m${S.price>0?` (${fmt(cost)}원)`:''} / 효율 ${eff.toFixed(0)}% / 칼질 ${res.work.n}회`);
       res.placed.forEach(p=>{
         const it=p.it,nm=`${it.name} ${circ(it.seq)}`+(it.split?` (${it.split.i+1}/${it.split.n} ${it.split.axis} 이음)`:'');
         b+=`<tr><td><span class="idx" style="background:${COLORS[it.pi%COLORS.length]}">${p.no}</span></td>
           <td>${esc(nm)}</td><td>${fmtU(it.real[0])}×${fmtU(it.real[1])}</td>
-          <td>${fmtU(p.w)}×${fmtU(p.h)}${p.rot?' <span class="rot">↻회전</span>':''}</td>
-          <td>${fmtU(p.x)}, ${fmtU(p.y)}</td></tr>`;
-        txt.push(` ${p.no}. ${nm} | 실측 ${fmtU(it.real[0])}×${fmtU(it.real[1])}${u} → 재단 ${fmtU(p.w)}×${fmtU(p.h)}${u}${p.rot?' (회전)':''} | 위치 ${fmtU(p.x)}, ${fmtU(p.y)}${u}`);
+          <td>${fmtU(p.w)}×${fmtU(p.h)}${p.rot?' <span class="rot">↻회전</span>':''}</td></tr>`;
+        txt.push(` ${p.no}. ${nm} | 실측 ${fmtU(it.real[0])}×${fmtU(it.real[1])}${u} → 재단 ${fmtU(p.w)}×${fmtU(p.h)}${u}${p.rot?' (회전)':''}`);
       });
       b+=`</tbody></table></div>`;
-      b+=`<div class="hint">단위 ${u}. 재단 크기는 롤 폭 방향 × 길이 방향입니다. 위치는 롤 왼쪽 끝과 롤 시작점에서 잰 거리이고, 점선은 실측 크기입니다. 빗금 친 부분이 오른쪽 자투리입니다.</div></div></div></div>`;
+      b+=`<div class="hint">단위 ${u}. 재단 크기는 롤 폭 방향 × 길이 방향입니다. 점선은 실측 크기입니다. 빗금 친 부분이 오른쪽 자투리입니다.</div></div></div></div>`;
       txt.push('');blocks.push(b);
     });
     if(Object.keys(groups).length>1){
