@@ -193,13 +193,12 @@
     <div class="card">
       <h2>설정</h2>
       <div class="grid">
-        <label class="f"><span>여유분, 한쪽 (<span class="u"></span>)</span><input id="s-margin" type="number" inputmode="decimal"></label>
-        <label class="f"><span>조각 사이 간격 (<span class="u"></span>)</span><input id="s-gap" type="number" inputmode="decimal"></label>
-        <label class="f"><span>이음 겹침 (<span class="u"></span>)</span><input id="s-overlap" type="number" inputmode="decimal"></label>
+        <label class="f"><span>롤 왼쪽 끝 제외 (<span class="u"></span>)</span><input id="s-edgel" type="number" inputmode="decimal" placeholder="0"></label>
+        <label class="f"><span>롤 오른쪽 끝 제외 (<span class="u"></span>)</span><input id="s-edger" type="number" inputmode="decimal" placeholder="0"></label>
         <label class="f">롤 길이 (m)<input id="s-rolllen" type="number" inputmode="decimal"></label>
       </div>
       <label class="chk"><input id="s-rotate" type="checkbox"> 90° 회전 허용</label>
-      <div class="hint">나뭇결이나 패턴처럼 방향이 있는 필름이면 회전을 끄세요. 끄면 조각의 <b>세로</b>가 항상 롤 길이 방향으로 놓입니다. 여유분은 사방에 더해지고, 롤 폭보다 큰 조각는 자동으로 나눈 뒤 이음 겹침만큼 더 잘라냅니다. 이 설정은 다음에 만드는 새 현장의 기본값이 됩니다.</div>
+      <div class="hint">나뭇결이나 패턴처럼 방향이 있는 필름이면 회전을 끄세요. 끄면 조각의 <b>세로</b>가 항상 롤 길이 방향으로 놓입니다. 롤 끝이 더러워졌으면 왼쪽·오른쪽 끝에서 뺄 길이를 적으세요. 그만큼은 배치에 쓰지 않습니다. 롤 폭보다 큰 조각은 자동으로 나눠서 이어 붙이게 계산합니다. 이 설정은 다음에 만드는 새 현장의 기본값이 됩니다.</div>
     </div>
 
     <div class="card">
@@ -281,7 +280,7 @@
   const KEY='filmcut-data-v1';
   const STATUS=['견적 단계','시공 전','시공 완료'];
   const COLORS=['#f3c9a8','#b9d8cf','#c9c3ec','#f2d78b','#b7d3ef','#efb9c4','#cfe0a6','#e5c6a5','#a9dfe3','#e0c2e6'];
-  const DEF_SET={roll:1220,margin:25,gap:0,overlap:20,rollLen:50,price:0,rotate:true}; // 길이는 모두 mm로 저장
+  const DEF_SET={roll:1220,edgeL:0,edgeR:0,margin:25,gap:0,overlap:20,rollLen:50,price:0,rotate:true}; // 길이는 모두 mm로 저장
 
   const $=id=>document.getElementById(id);
   const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -440,7 +439,7 @@
   }
 
   // settings
-  const S_LEN={margin:'s-margin',gap:'s-gap',overlap:'s-overlap'};
+  const S_LEN={edgeL:'s-edgel',edgeR:'s-edger'};
   const S_RAW={rollLen:'s-rolllen'};
   function fillSettings(){
     const S=cur.settings;
@@ -566,7 +565,7 @@
       const nH=S.rotate?Math.ceil((H-ov)/(R-ov)):Infinity;
       const byW=nW<=nH,n=byW?nW:nH;
       const part=Math.ceil(((byW?W:H)+(n-1)*ov)/n);
-      warns.push(`${nm}: 롤 폭(${fmtUu(R)})보다 커서 ${byW?'가로':'세로'}를 ${n}장으로 나눠 이음 (장당 ${fmtUu(part)}, 겹침 ${fmtUu(ov)} 포함)`);
+      warns.push(`${nm}: 쓸 수 있는 폭(${fmtUu(R)})보다 커서 ${byW?'가로':'세로'}를 ${n}장으로 나눠 이음 (장당 ${fmtUu(part)})`);
       for(let k=0;k<q;k++)for(let i=0;i<n;i++)
         items.push({w:byW?part:W,h:byW?H:part,pi,film,name:nm,copy:q>1?k+1:0,real:[w,h],split:{n,i,axis:byW?'가로':'세로'}});
     });
@@ -772,18 +771,20 @@
 
   // ---------- render ----------
   function svgFor(res,S,scraps){
-    const R=S.roll,L=Math.max(res.len,100),m=S.margin;
+    const R=S.roll,L=Math.max(res.len,100),m=S.margin,eL=S.edgeL||0,eR=S.edgeR||0,RF=S.full||R;
     const padL=R*0.30,padT=R*0.06,padR=R*0.26;
     const fsR=R/26;
-    let s=`<svg viewBox="${-padL} ${-padT} ${R+padL+padR} ${L+padT*2}" xmlns="http://www.w3.org/2000/svg">`;
+    let s=`<svg viewBox="${-eL-padL} ${-padT} ${RF+padL+padR} ${L+padT*2}" xmlns="http://www.w3.org/2000/svg">`;
     s+=`<defs><pattern id="hatch" width="${R/60}" height="${R/60}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="${R/60}" stroke="#d2483a" stroke-opacity=".28" stroke-width="${R/240}"/></pattern></defs>`;
-    s+=`<rect x="0" y="0" width="${R}" height="${L}" fill="#efece4" stroke="#bdb8ad" stroke-width="${R/400}"/>`;
+    s+=`<rect x="${-eL}" y="0" width="${RF}" height="${L}" fill="#efece4" stroke="#bdb8ad" stroke-width="${R/400}"/>`;
+    // 롤 양쪽 끝 제외 부분
+    [[-eL,eL],[R,eR]].forEach(([x,w])=>{if(w>0)s+=`<rect x="${x}" y="0" width="${w}" height="${L}" fill="#8d8880" fill-opacity=".35"/>`});
     for(let y=0;y<=L+1;y+=500){
       const major=y%1000===0;
-      s+=`<line x1="${-R*(major?0.05:0.025)}" x2="0" y1="${y}" y2="${y}" stroke="#8d8880" stroke-width="${R/500}"/>`;
-      if(major)s+=`<text x="${-R*0.065}" y="${y+fsR*0.35}" font-size="${fsR}" text-anchor="end" fill="#6b7076">${y/1000}m</text>`;
+      s+=`<line x1="${-eL-R*(major?0.05:0.025)}" x2="${-eL}" y1="${y}" y2="${y}" stroke="#8d8880" stroke-width="${R/500}"/>`;
+      if(major)s+=`<text x="${-eL-R*0.065}" y="${y+fsR*0.35}" font-size="${fsR}" text-anchor="end" fill="#6b7076">${y/1000}m</text>`;
     }
-    s+=`<text x="${R/2}" y="${-padT*0.35}" font-size="${fsR*0.85}" text-anchor="middle" fill="#6b7076">← 롤 폭 ${fmtUu(R)} →</text>`;
+    s+=`<text x="${-eL+RF/2}" y="${-padT*0.35}" font-size="${fsR*0.85}" text-anchor="middle" fill="#6b7076">← 롤 폭 ${fmtUu(RF)}${eL||eR?` (사용 ${fmtUu(R)})`:''} →</text>`;
     // scraps
     scraps.forEach(g=>{
       s+=`<rect x="${g.x}" y="${g.y0}" width="${R-g.x}" height="${g.y1-g.y0}" fill="url(#hatch)"/>`;
@@ -798,7 +799,7 @@
       s+=pieceLabel(p,R);
     });
     // 줄마다: 왼쪽에 가장 긴 세로, 오른쪽에 남는 폭
-    const fsB=fsR,bx=-R*0.14,rx=R+R*0.025;
+    const fsB=fsR,bx=-eL-R*0.14,rx=R+eR+R*0.025;
     bands(res.placed,R).forEach(g=>{
       const top=g.y0,bot=g.y0+g.maxH,my=(top+bot)/2,fs=Math.max(R/110,Math.min(fsB,(bot-top)*0.8));
       s+=`<line x1="${bx}" x2="${bx}" y1="${top+R/200}" y2="${bot-R/200}" stroke="#2e5c95" stroke-width="${R/300}"/>`;
@@ -849,7 +850,9 @@
     const S=cur.settings,out=$('result');
     const groups={},GS={},warns=[];const sb=seqBase(cur.pieces);
     [...new Set(cur.pieces.map(filmName))].forEach(name=>{
-      const c=filmCfg(name);const S2=Object.assign({},S,{roll:c.roll,price:c.price});
+      const c=filmCfg(name);const eL=Math.max(0,+S.edgeL||0),eR=Math.max(0,+S.edgeR||0);
+      // 여유분·조각 사이 간격·이음 겹침은 쓰지 않음. 롤 양쪽 끝 제외분을 뺀 폭에 배치한다.
+      const S2=Object.assign({},S,{roll:Math.max(10,c.roll-eL-eR),full:c.roll,edgeL:eL,edgeR:eR,price:c.price,margin:0,gap:0,overlap:0});
       const e=expand(cur.pieces,S2,name);
       e.items.forEach(it=>it.seq=sb[it.pi]+(it.copy||1));
       if(e.items.length){groups[name]=e.items;GS[name]=S2}
@@ -872,13 +875,13 @@
       totalBill+=billM;totalCost+=cost;
       const scraps=rightScraps(res.placed,S.roll,res.len);
       const areaPieces=res.placed.reduce((s,p)=>s+p.w*p.h,0);
-      const eff=areaPieces/(S.roll*res.len)*100;
+      const eff=areaPieces/(S.full*res.len)*100;
       const lenM=res.len/1000;
-      let b=`<div class="film-block"><div class="film-title">필름: ${esc(film)} <span class="muted" style="font-size:13px;font-weight:400">롤 폭 ${fmtUu(S.roll)}</span></div><div class="stats">
+      let b=`<div class="film-block"><div class="film-title">필름: ${esc(film)} <span class="muted" style="font-size:13px;font-weight:400">롤 폭 ${fmtUu(S.full)}${S.edgeL||S.edgeR?` · 사용 폭 ${fmtUu(S.roll)}`:''}</span></div><div class="stats">
         <div class="stat"><b>${lenM.toFixed(2)} m</b><span>실제 소모량</span></div>
         <div class="stat"><b>${billM} m</b><span>청구 길이 (1m 단위 올림)</span></div>
         ${S.price>0?`<div class="stat"><b>${fmt(cost)}원</b><span>필름 비용 (${billM}m × ${fmt(S.price)}원)</span></div>`:''}
-        <div class="stat"><b>${eff.toFixed(0)}%</b><span>사용 효율 (여유분 포함)</span></div>
+        <div class="stat"><b>${eff.toFixed(0)}%</b><span>사용 효율</span></div>
         <div class="stat"><b>${res.placed.length}장</b><span>재단 조각</span></div>
         <div class="stat"><b>${res.work.n}회</b><span>칼질 횟수</span></div>
         <div class="stat"><b>${(res.work.len/1000).toFixed(1)} m</b><span>칼질 총 길이</span></div>
@@ -896,17 +899,17 @@
       if(S.rollLen>0&&lenM>S.rollLen)b+=`<div class="warns">⚠ 실제 소모량이 롤 한 개(${S.rollLen}m)를 넘어요</div>`;
       b+=`<div class="layout-wrap"><div class="svgbox" data-film="${esc(film)}"><span class="zoom-tip">눌러서 크게 보기</span>${svgFor(res,S,scraps)}</div><div>
         <div class="scroll-x"><table class="cut">
-        <thead><tr><th>#</th><th>조각</th><th>실측</th><th>재단</th></tr></thead><tbody>`;
-      txt.push(`[필름: ${film}] ${MODE_NAME[db.mode]} 배치 / 롤폭 ${fmtUu(S.roll)} / 실제 소모량 ${lenM.toFixed(2)}m / 청구 ${billM}m${S.price>0?` (${fmt(cost)}원)`:''} / 효율 ${eff.toFixed(0)}% / 칼질 ${res.work.n}회`);
+        <thead><tr><th>#</th><th>조각</th><th>재단 크기</th></tr></thead><tbody>`;
+      txt.push(`[필름: ${film}] ${MODE_NAME[db.mode]} 배치 / 롤폭 ${fmtUu(S.full)}${S.edgeL||S.edgeR?` (사용 ${fmtUu(S.roll)})`:''} / 실제 소모량 ${lenM.toFixed(2)}m / 청구 ${billM}m${S.price>0?` (${fmt(cost)}원)`:''} / 효율 ${eff.toFixed(0)}% / 칼질 ${res.work.n}회`);
       res.placed.forEach(p=>{
         const it=p.it,nm=`${it.name} ${circ(it.seq)}`+(it.split?` (${it.split.i+1}/${it.split.n} ${it.split.axis} 이음)`:'');
         b+=`<tr><td><span class="idx" style="background:${COLORS[it.pi%COLORS.length]}">${p.no}</span></td>
-          <td>${esc(nm)}</td><td>${fmtU(it.real[0])}×${fmtU(it.real[1])}</td>
+          <td>${esc(nm)}</td>
           <td>${fmtU(p.w)}×${fmtU(p.h)}${p.rot?' <span class="rot">↻회전</span>':''}</td></tr>`;
-        txt.push(` ${p.no}. ${nm} | 실측 ${fmtU(it.real[0])}×${fmtU(it.real[1])}${u} → 재단 ${fmtU(p.w)}×${fmtU(p.h)}${u}${p.rot?' (회전)':''}`);
+        txt.push(` ${p.no}. ${nm} | 재단 ${fmtU(p.w)}×${fmtU(p.h)}${u}${p.rot?' (회전)':''}`);
       });
       b+=`</tbody></table></div>`;
-      b+=`<div class="hint">단위 ${u}. 재단 크기는 롤 폭 방향 × 길이 방향입니다. 점선은 실측 크기입니다. 빗금 친 부분이 오른쪽 자투리입니다.</div></div></div></div>`;
+      b+=`<div class="hint">단위 ${u}. 재단 크기는 롤 폭 방향 × 길이 방향입니다. 빗금 친 부분이 오른쪽 자투리, 회색 부분이 롤 끝 제외 부분입니다.</div></div></div></div>`;
       txt.push('');blocks.push(b);
     });
     if(Object.keys(groups).length>1){
